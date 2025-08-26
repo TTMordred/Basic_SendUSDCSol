@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gaian - Công cụ Gửi USDC với Memo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Solana Web3.js Libraries -->
+    <script src="https://unpkg.com/@solana/web3.js@latest/lib/index.iife.min.js"></script>
+    <!-- SPL Token via different CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@solana/spl-token@0.3.8/lib/index.iife.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .btn {
+            transition: all 0.2s ease-in-out;
+        }
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+        }
+        .input-field {
+            transition: all 0.2s ease-in-out;
+        }
+        .input-field:focus {
+            border-color: #4f46e5;
+            box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.2);
+        }
+    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body class="bg-gray-900 text-white flex items-center justify-center min-h-screen">
+
+    <div class="w-full max-w-md bg-gray-800 rounded-2xl p-8 shadow-2xl border border-gray-700">
+        <div class="text-center mb-8">
+            <h1 class="text-2xl font-bold text-indigo-400">Công cụ Gửi USDC với Memo</h1>
+            <p class="text-gray-400 mt-2">Dành cho mục đích kiểm thử bảo mật của Gaian.</p>
+        </div>
+
+        <!-- Connect Wallet Button -->
+        <button id="connectWalletBtn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-4 rounded-lg mb-6 btn">
+            Kết nối Ví Phantom
+        </button>
+        <div id="walletStatus" class="text-center text-sm text-gray-500 mb-6 hidden"></div>
+
+        <!-- Transaction Form -->
+        <div id="txForm" class="space-y-6 hidden">
+            <div>
+                <label for="recipient" class="block text-sm font-medium text-gray-300 mb-2">Ví nhận</label>
+                <input type="text" id="recipient" class="input-field w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-3 text-white focus:outline-none" placeholder="Dán địa chỉ ví Solana...">
+            </div>
+            <div>
+                <label for="amount" class="block text-sm font-medium text-gray-300 mb-2">Số lượng USDC</label>
+                <input type="number" id="amount" class="input-field w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-3 text-white focus:outline-none" placeholder="Ví dụ: 2.5">
+            </div>
+            <div>
+                <label for="memo" class="block text-sm font-medium text-gray-300 mb-2">Memo (InvoiceCode)</label>
+                <input type="text" id="memo" class="input-field w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-3 text-white focus:outline-none" placeholder="Dán InvoiceCode vào đây...">
+            </div>
+            <button id="sendTxBtn" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded-lg btn">
+                Tạo và Gửi Giao dịch
+            </button>
+        </div>
+
+        <!-- Status & Result Display -->
+        <div id="status" class="mt-6 text-center text-sm"></div>
+    </div>
+
+    <script>
+        // =============================================================================
+        // CONFIGURATION (CẤU HÌNH)
+        // =============================================================================
+        const SOLANA_RPC_URL = "https://mainnet.helius-rpc.com/?api-key=3cd53805-1636-499c-8529-9efbc8065cab";
+        const USDC_MINT_ADDRESS = new solanaWeb3.PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"); // USDC mainnet
+        const USDC_DECIMALS = 6;
+
+        // =============================================================================
+        // DOM ELEMENTS (CÁC THÀNH PHẦN GIAO DIỆN)
+        // =============================================================================
+        const connectWalletBtn = document.getElementById('connectWalletBtn');
+        const walletStatusDiv = document.getElementById('walletStatus');
+        const txFormDiv = document.getElementById('txForm');
+        const sendTxBtn = document.getElementById('sendTxBtn');
+        const statusDiv = document.getElementById('status');
+        const recipientInput = document.getElementById('recipient');
+        const amountInput = document.getElementById('amount');
+        const memoInput = document.getElementById('memo');
+
+        // =============================================================================
+        // STATE (TRẠNG THÁI ỨNG DỤNG)
+        // =============================================================================
+        let provider = null;
+        let connection = null;
+
+        // =============================================================================
+        // FUNCTIONS (CÁC HÀM XỬ LÝ)
+        // =============================================================================
+
+        /**
+         * Kết nối đến ví Phantom.
+         */
+        const connectWallet = async () => {
+            if ("solana" in window) {
+                const solanaProvider = window.solana;
+                if (solanaProvider.isPhantom) {
+                    try {
+                        statusDiv.textContent = "Đang chờ kết nối ví...";
+                        const resp = await solanaProvider.connect();
+                        provider = solanaProvider;
+                        connection = new solanaWeb3.Connection(SOLANA_RPC_URL);
+                        
+                        // Cập nhật giao diện sau khi kết nối thành công
+                        updateUIAfterConnect(resp.publicKey.toString());
+                        statusDiv.textContent = "Đã kết nối ví thành công!";
+                    } catch (err) {
+                        console.error("Lỗi kết nối ví:", err);
+                        statusDiv.innerHTML = `<span class="text-red-400">Người dùng đã từ chối kết nối.</span>`;
+                    }
+                }
+            } else {
+                statusDiv.innerHTML = `<span class="text-yellow-400">Không tìm thấy ví Phantom. Vui lòng cài đặt extension.</span>`;
+            }
+        };
+
+        /**
+         * Cập nhật giao diện sau khi kết nối ví.
+         * @param {string} publicKey - Địa chỉ ví đã kết nối.
+         */
+        const updateUIAfterConnect = (publicKey) => {
+            connectWalletBtn.classList.add('hidden');
+            walletStatusDiv.classList.remove('hidden');
+            walletStatusDiv.innerHTML = `Đã kết nối: <span class="font-mono text-indigo-400">${publicKey.slice(0,4)}...${publicKey.slice(-4)}</span>`;
+            txFormDiv.classList.remove('hidden');
+        };
+
+        /**
+         * Hàm chính để tạo và gửi giao dịch.
+         */
+        const sendTransaction = async () => {
+            if (!provider || !provider.publicKey || !connection) {
+                statusDiv.innerHTML = `<span class="text-red-400">Lỗi: Vui lòng kết nối ví trước.</span>`;
+                return;
+            }
+
+            try {
+                // 1. Lấy và kiểm tra dữ liệu đầu vào
+                const recipientPublicKey = new solanaWeb3.PublicKey(recipientInput.value.trim());
+                const amount = parseFloat(amountInput.value);
+                const memo = memoInput.value.trim();
+
+                if (!recipientInput.value.trim() || !amount || !memo) {
+                    throw new Error("Vui lòng điền đầy đủ tất cả các trường.");
+                }
+                if (isNaN(amount) || amount <= 0) {
+                    throw new Error("Số lượng không hợp lệ.");
+                }
+
+                statusDiv.innerHTML = `<span class="text-yellow-400">Đang chuẩn bị giao dịch...</span>`;
+                sendTxBtn.disabled = true;
+                sendTxBtn.textContent = "Đang xử lý...";
+
+                // 2. Tính toán địa chỉ ATA
+                const senderPublicKey = provider.publicKey;
+                
+                // Tạo ATA addresses (Associated Token Account)
+                const getAssociatedTokenAddress = (mint, owner) => {
+                    return solanaWeb3.PublicKey.findProgramAddressSync(
+                        [
+                            owner.toBuffer(),
+                            new solanaWeb3.PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA").toBuffer(),
+                            mint.toBuffer(),
+                        ],
+                        new solanaWeb3.PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL")
+                    )[0];
+                };
+
+                const senderAta = getAssociatedTokenAddress(USDC_MINT_ADDRESS, senderPublicKey);
+                const recipientAta = getAssociatedTokenAddress(USDC_MINT_ADDRESS, recipientPublicKey);
+
+                // 3. Tạo transaction
+                const transaction = new solanaWeb3.Transaction();
+
+                // Lệnh #1: Memo Instruction
+                transaction.add(
+                    new solanaWeb3.TransactionInstruction({
+                        keys: [{ pubkey: senderPublicKey, isSigner: true, isWritable: false }],
+                        programId: new solanaWeb3.PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"),
+                        data: new TextEncoder().encode(memo),
+                    })
+                );
+
+                // Kiểm tra xem recipient có ATA chưa
+                const recipientAtaInfo = await connection.getAccountInfo(recipientAta);
+                if (!recipientAtaInfo) {
+                    // Tạo ATA cho recipient
+                    transaction.add(
+                        new solanaWeb3.TransactionInstruction({
+                            keys: [
+                                { pubkey: senderPublicKey, isSigner: true, isWritable: true },
+                                { pubkey: recipientAta, isSigner: false, isWritable: true },
+                                { pubkey: recipientPublicKey, isSigner: false, isWritable: false },
+                                { pubkey: USDC_MINT_ADDRESS, isSigner: false, isWritable: false },
+                                { pubkey: solanaWeb3.SystemProgram.programId, isSigner: false, isWritable: false },
+                                { pubkey: new solanaWeb3.PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"), isSigner: false, isWritable: false },
+                                { pubkey: solanaWeb3.SYSVAR_RENT_PUBKEY, isSigner: false, isWritable: false },
+                            ],
+                            programId: new solanaWeb3.PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"),
+                            data: new Uint8Array([]),
+                        })
+                    );
+                }
+
+                // Lệnh #2: Transfer USDC
+                const transferAmount = Math.floor(amount * Math.pow(10, USDC_DECIMALS));
+                const transferData = new Uint8Array(9);
+                const dataView = new DataView(transferData.buffer);
+                dataView.setUint8(0, 3); // Transfer instruction
+                dataView.setBigUint64(1, BigInt(transferAmount), true);
+
+                transaction.add(
+                    new solanaWeb3.TransactionInstruction({
+                        keys: [
+                            { pubkey: senderAta, isSigner: false, isWritable: true },
+                            { pubkey: recipientAta, isSigner: false, isWritable: true },
+                            { pubkey: senderPublicKey, isSigner: true, isWritable: false },
+                        ],
+                        programId: new solanaWeb3.PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"),
+                        data: transferData,
+                    })
+                );
+
+                // 4. Lấy recent blockhash và ký giao dịch
+                const { blockhash } = await connection.getLatestBlockhash();
+                transaction.recentBlockhash = blockhash;
+                transaction.feePayer = senderPublicKey;
+
+                // 5. Ký và gửi giao dịch
+                statusDiv.innerHTML = `<span class="text-yellow-400">Vui lòng xác nhận giao dịch trong ví...</span>`;
+                const { signature } = await provider.signAndSendTransaction(transaction);
+
+                // 6. Chờ xác nhận
+                statusDiv.innerHTML = `<span class="text-yellow-400">Đang chờ xác nhận giao dịch...</span>`;
+                await connection.confirmTransaction(signature, 'confirmed');
+
+                // 7. Thành công
+                statusDiv.innerHTML = `
+                    <div class="text-green-400 font-semibold">Giao dịch thành công!</div>
+                    <div class="mt-2 text-xs break-all">
+                        Tx Hash: <a href="https://solscan.io/tx/${signature}" target="_blank" class="text-indigo-400 hover:underline">${signature}</a>
+                    </div>
+                `;
+
+            } catch (error) {
+                console.error("Lỗi khi gửi giao dịch:", error);
+                statusDiv.innerHTML = `<span class="text-red-400">Giao dịch thất bại: ${error.message}</span>`;
+            } finally {
+                sendTxBtn.disabled = false;
+                sendTxBtn.textContent = "Tạo và Gửi Giao dịch";
+            }
+        };
+
+        // =============================================================================
+        // EVENT LISTENERS (GÁN SỰ KIỆN)
+        // =============================================================================
+        connectWalletBtn.addEventListener('click', connectWallet);
+        sendTxBtn.addEventListener('click', sendTransaction);
+
+    </script>
+</body>
+</html>
